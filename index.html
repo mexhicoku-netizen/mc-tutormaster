@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maths Homework</title>
+<meta name="robots" content="noindex">
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+    --accent: #2457c5; --accent-ink: #ffffff; --good: #1d7a45; --good-bg: #e5f4e4;
+    --bad: #b3261e; --bad-bg: #fbebeb; --wait: #8a5a00; --wait-bg: #f9eeda;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --card: #20201e; --ink: #ecebe6; --muted: #a3a29c; --line: #34332f;
+      --accent: #7aa2ff; --accent-ink: #0d1430; --good: #7fd19b; --good-bg: #17301f;
+      --bad: #ff9a92; --bad-bg: #3a1a18; --wait: #f0c46b; --wait-bg: #352a12;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.15rem; margin: 0; }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin: 16px 0; }
+  label { display: block; font-weight: 600; margin: 12px 0 4px; }
+  input, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg);
+                    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  textarea { min-height: 90px; resize: vertical; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 11px 18px;
+           background: var(--accent); color: var(--accent-ink); cursor: pointer; margin-top: 16px; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  button:disabled { opacity: .55; cursor: default; }
+  .row { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+  .qhead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+  .qnum { font-weight: 700; }
+  .tag { font-size: .78rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; color: var(--muted); }
+  .qtext { white-space: pre-wrap; }
+  .qimg { max-width: 100%; margin-top: 10px; border-radius: 8px; }
+  .error { color: var(--bad); margin-top: 10px; min-height: 1.5em; }
+  .timer { font-variant-numeric: tabular-nums; }
+  .fb { margin-top: 12px; padding: 10px 12px; border-radius: 8px; }
+  .fb.good { background: var(--good-bg); color: var(--good); }
+  .fb.bad { background: var(--bad-bg); color: var(--bad); }
+  .fb.wait { background: var(--wait-bg); color: var(--wait); }
+  .score { font-size: 2rem; font-weight: 700; }
+  a { color: var(--accent); }
+  .hidden { display: none; }
+  ul.weeks { list-style: none; padding: 0; margin: 0; }
+  ul.weeks li { border-top: 1px solid var(--line); padding: 12px 0; display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+  ul.weeks li:first-child { border-top: 0; }
+  ul.weeks button { margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <section id="login-view">
+    <h1>Maths Homework</h1>
+    <p class="muted">Log in with the username and password your tutor gave you.</p>
+    <form id="login-form" class="card" autocomplete="on">
+      <label for="u">Username</label>
+      <input id="u" name="username" autocomplete="username" required>
+      <label for="p">Password</label>
+      <input id="p" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit" id="login-btn">Log in</button>
+      <div class="error" id="login-error" role="alert"></div>
+    </form>
+  </section>
+
+  <section id="list-view" class="hidden">
+    <div class="row"><h1 id="hello"></h1><button class="secondary" id="logout">Log out</button></div>
+    <div class="card"><ul class="weeks" id="weeks"></ul></div>
+  </section>
+
+  <section id="hw-view" class="hidden">
+    <div class="row">
+      <div><h1 id="hw-title"></h1><div class="muted" id="hw-meta"></div></div>
+      <div class="timer muted" id="timer" aria-live="off"></div>
+    </div>
+    <p class="muted">Use the space under each question for your final answers. Write your full working on paper, as you would in the exam.</p>
+    <form id="hw-form"></form>
+    <div class="error" id="hw-error" role="alert"></div>
+  </section>
+
+  <section id="result-view" class="hidden">
+    <h1>Your results</h1>
+    <div class="card"><div class="score" id="score"></div><div class="muted" id="score-note"></div></div>
+    <div id="feedback"></div>
+    <button class="secondary" id="back">Back to homework list</button>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  var API = window.HOMEWORK_API_URL;
+  var state = { token: null, name: '', weeks: [], done: [], week: null, started: 0, timer: null };
+  var $ = function (id) { return document.getElementById(id); };
+
+  function show(view) {
+    ['login-view', 'list-view', 'hw-view', 'result-view'].forEach(function (v) { $(v).classList.toggle('hidden', v !== view); });
+    window.scrollTo(0, 0);
+  }
+
+  function call(body) {
+    return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow' })
+      .then(function (r) { return r.json(); });
+  }
+
+  function el(tag, attrs, text) {
+    var e = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function safeUrl(u) { return /^https:\/\//.test(u || '') ? u : null; }
+
+  $('login-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    $('login-error').textContent = '';
+    $('login-btn').disabled = true;
+    call({ action: 'login', username: $('u').value, password: $('p').value })
+      .then(function (res) {
+        if (!res.ok) { $('login-error').textContent = res.error || 'Could not log in.'; return; }
+        state.token = res.token; state.name = res.name; state.weeks = res.weeks; state.done = res.done || [];
+        $('p').value = '';
+        renderList();
+      })
+      .catch(function () { $('login-error').textContent = 'Could not reach the homework server. Check your connection and try again.'; })
+      .then(function () { $('login-btn').disabled = false; });
+  });
+
+  $('logout').addEventListener('click', function () { state.token = null; show('login-view'); });
+  $('back').addEventListener('click', renderList);
+
+  function renderList() {
+    $('hello').textContent = 'Hi ' + state.name;
+    var ul = $('weeks'); ul.textContent = '';
+    if (!state.weeks.length) ul.appendChild(el('li', null, 'No homework set yet.'));
+    state.weeks.slice().reverse().forEach(function (w) {
+      var li = el('li');
+      var info = el('div');
+      info.appendChild(el('div', { 'class': 'qnum' }, w.title));
+      var doneCount = state.done.filter(function (id) { return id === w.id; }).length;
+      info.appendChild(el('div', { 'class': 'muted' }, (w.due ? 'Due ' + w.due + ' · ' : '') + (doneCount ? 'Submitted' : 'Not started')));
+      var b = el('button', { type: 'button' }, doneCount ? 'Try again' : 'Start');
+      b.addEventListener('click', function () { startWeek(w); });
+      li.appendChild(info); li.appendChild(b); ul.appendChild(li);
+    });
+    show('list-view');
+  }
+
+  function startWeek(w) {
+    state.week = w;
+    $('hw-title').textContent = w.title;
+    var totalMarks = w.questions.reduce(function (s, q) { return s + q.marks; }, 0);
+    $('hw-meta').textContent = w.questions.length + ' questions · ' + totalMarks + ' marks · aim for ' + (w.minutes || 20) + ' minutes';
+    var form = $('hw-form'); form.textContent = '';
+    w.questions.forEach(function (q) {
+      var card = el('div', { 'class': 'card' });
+      var head = el('div', { 'class': 'qhead' });
+      head.appendChild(el('span', { 'class': 'qnum' }, 'Question ' + q.n));
+      head.appendChild(el('span', { 'class': 'tag' }, q.marks + (q.marks === 1 ? ' mark' : ' marks')));
+      if (q.calc) head.appendChild(el('span', { 'class': 'tag' }, q.calc === 'NC' ? 'Non-calculator' : 'Calculator allowed'));
+      card.appendChild(head);
+      card.appendChild(el('div', { 'class': 'qtext' }, q.text));
+      var img = safeUrl(q.image);
+      if (img) card.appendChild(el('img', { src: img, alt: 'Diagram for question ' + q.n, 'class': 'qimg' }));
+      q.parts.forEach(function (p, i) {
+        var id = 'a_' + q.n + '_' + i;
+        card.appendChild(el('label', { 'for': id }, p.label || 'Answer'));
+        var input = p.type === 'written' ? el('textarea', { id: id }) : el('input', { id: id, autocomplete: 'off', inputmode: p.type === 'number' ? 'decimal' : 'text' });
+        input.dataset.key = q.n + '.' + i;
+        if (p.hint) input.setAttribute('placeholder', p.hint);
+        card.appendChild(input);
+      });
+      var jb = safeUrl(q.jotboard);
+      if (jb) { var a = el('a', { href: jb, target: '_blank', rel: 'noopener' }, 'Stuck? Look back at the lesson board'); var pa = el('p'); pa.appendChild(a); card.appendChild(pa); }
+      form.appendChild(card);
+    });
+    var submit = el('button', { type: 'submit', id: 'submit-btn' }, 'Submit answers');
+    form.appendChild(submit);
+    form.onsubmit = function (ev) { ev.preventDefault(); submitWeek(); };
+    state.started = Date.now();
+    clearInterval(state.timer);
+    state.timer = setInterval(tick, 1000); tick();
+    $('hw-error').textContent = '';
+    show('hw-view');
+  }
+
+  function tick() {
+    var s = Math.floor((Date.now() - state.started) / 1000);
+    $('timer').textContent = Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+  }
+
+  function submitWeek() {
+    var answers = {}, blank = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('#hw-form [data-key]'), function (inp) {
+      answers[inp.dataset.key] = inp.value; if (!inp.value.trim()) blank++;
+    });
+    if (blank && !confirmBlank(blank)) return;
+    var btn = $('submit-btn'); btn.disabled = true; btn.textContent = 'Marking…';
+    var minutes = Math.round((Date.now() - state.started) / 60000);
+    call({ action: 'submit', token: state.token, weekId: state.week.id, answers: answers, minutes: minutes })
+      .then(function (res) {
+        if (!res.ok) { $('hw-error').textContent = res.error; btn.disabled = false; btn.textContent = 'Submit answers'; return; }
+        clearInterval(state.timer);
+        state.done.push(state.week.id);
+        renderResult(res, minutes);
+      })
+      .catch(function () { $('hw-error').textContent = 'Could not send your answers. Check your connection and press Submit again.'; btn.disabled = false; btn.textContent = 'Submit answers'; });
+  }
+
+  var blankWarned = false;
+  function confirmBlank(n) {
+    if (blankWarned) return true;
+    blankWarned = true;
+    $('hw-error').textContent = n + ' answer box' + (n === 1 ? ' is' : 'es are') + ' empty. Press Submit again to send anyway.';
+    return false;
+  }
+
+  function renderResult(res, minutes) {
+    blankWarned = false;
+    $('score').textContent = res.total + ' / ' + res.max;
+    $('score-note').textContent = 'Time taken: about ' + minutes + ' min.' +
+      (res.pendingQuestions ? ' ' + res.pendingQuestions + ' question' + (res.pendingQuestions === 1 ? ' needs' : 's need') + ' marking by your tutor, so your score may go up.' : '');
+    var box = $('feedback'); box.textContent = '';
+    res.feedback.forEach(function (f) {
+      var card = el('div', { 'class': 'card' });
+      var head = el('div', { 'class': 'qhead' });
+      head.appendChild(el('span', { 'class': 'qnum' }, 'Question ' + f.n));
+      head.appendChild(el('span', { 'class': 'tag' }, f.auto ? f.score + ' / ' + f.max : 'Your tutor will mark this'));
+      card.appendChild(head);
+      f.parts.forEach(function (p) {
+        var cls = p.mark === null ? 'wait' : (p.mark === p.max ? 'good' : 'bad');
+        var d = el('div', { 'class': 'fb ' + cls });
+        d.appendChild(el('div', null, (p.label ? p.label + ': ' : '') + 'you wrote "' + (p.given || '(blank)') + '"'));
+        if (p.mark !== null && p.mark < p.max) d.appendChild(el('div', null, 'Correct answer: ' + formatAnswer(p.answer)));
+        if (p.mark === null && p.scheme) d.appendChild(el('div', null, 'What a full answer includes: ' + p.scheme));
+        card.appendChild(d);
+      });
+      if (f.solution) card.appendChild(el('p', { 'class': 'muted' }, 'Method: ' + f.solution));
+      box.appendChild(card);
+    });
+    show('result-view');
+  }
+
+  function formatAnswer(a) {
+    if (a == null) return '';
+    if (Array.isArray(a)) return a.join(' or ');
+    if (typeof a === 'object') return Object.keys(a).map(function (k) { return k + ' = ' + a[k]; }).join(', ');
+    return String(a);
+  }
+
+  if (!API || /PASTE/.test(API)) {
+    $('login-error').textContent = 'This site is not connected to its homework server yet.';
+    $('login-btn').disabled = true;
+  }
+})();
+</script>
+</body>
+</html>
