@@ -7,16 +7,17 @@
  *   - marks submitted answers against the answer key, and records every answer
  *
  * Storage:
- *   - This script's spreadsheet (the one you opened Extensions > Apps Script from):
+ *   - The "MC Homework Results" spreadsheet (RESULTS_SHEET_ID):
  *       "Users"   : username | salt | hash | display name
  *       "Results" : one row per answered part
- *   - A JSON file in Google Drive holding the homework and answer key.
- *     Its file id goes in Project Settings > Script properties as HOMEWORK_FILE_ID.
+ *   - homework.json in Google Drive (HOMEWORK_FILE_ID): the homework and answer key.
  *
- * One-off setup: run setup() once, then addUser() once per tutee (see bottom of file).
+ * One-off setup: run setup() once. Passwords are set in the Users tab ("set password").
  */
 
 var SESSION_HOURS = 6;
+var RESULTS_SHEET_ID = '1PZN4qoGPF43JWPPA4-8Oqk4BuNEEWwLfDlcSu0tADlE';   // "MC Homework Results"
+var HOMEWORK_FILE_ID = '1Tfxh7T1Ex_qjkuvqIWlayODLGvPaFU4Z';              // homework.json in Drive
 
 function doPost(e) {
   var out;
@@ -173,15 +174,28 @@ function stripAnswers_(w) {
 }
 
 function loadHomework_() {
-  var id = PropertiesService.getScriptProperties().getProperty('HOMEWORK_FILE_ID');
-  if (!id) throw new Error('HOMEWORK_FILE_ID is not set');
-  return JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString());
+  return JSON.parse(DriveApp.getFileById(HOMEWORK_FILE_ID).getBlob().getDataAsString());
 }
 
+/**
+ * Users tab columns: username | salt | hash | display name | set password
+ * To add a tutee or change a password, type it in "set password". The next
+ * login replaces it with a salted hash and clears the cell.
+ */
 function findUser_(username) {
-  var data = sheet_('Users').getDataRange().getValues();
+  var users = sheet_('Users');
+  var data = users.getDataRange().getValues();
   for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toLowerCase() === username) return { salt: data[i][1], hash: data[i][2], name: data[i][3] };
+    if (String(data[i][0]).trim().toLowerCase() !== username) continue;
+    var newPw = String(data[i][4] || '');
+    if (newPw) {
+      var salt = Utilities.getUuid();
+      var h = hash_(salt, newPw);
+      users.getRange(i + 1, 2, 1, 2).setValues([[salt, h]]);
+      users.getRange(i + 1, 5).setValue('');
+      return { salt: salt, hash: h, name: data[i][3] };
+    }
+    return { salt: data[i][1], hash: data[i][2], name: data[i][3] };
   }
   return null;
 }
@@ -203,29 +217,25 @@ function hash_(salt, password) {
 }
 
 function sheet_(name) {
-  return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  return SpreadsheetApp.openById(RESULTS_SHEET_ID).getSheetByName(name);
 }
 
-/* ---------- run these from the editor ---------- */
+/* ---------- run once from the editor ---------- */
 
-/** Run once: creates the Users and Results tabs with headers. */
+/**
+ * Creates the Users and Results tabs with headers, and a row per tutee.
+ * More tutees: add a row in the Users tab (username, display name, set password)
+ * and add their homework under "tutees" in homework.json with the same username.
+ */
 function setup() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss.getSheetByName('Users')) ss.insertSheet('Users').appendRow(['username', 'salt', 'hash', 'display name']);
+  var ss = SpreadsheetApp.openById(RESULTS_SHEET_ID);
+  if (!ss.getSheetByName('Users')) {
+    var u = ss.insertSheet('Users');
+    u.appendRow(['username', 'salt', 'hash', 'display name', 'set password']);
+    u.appendRow(['lc', '', '', 'L.C.', '']);
+    u.appendRow(['fc', '', '', 'F.C.', '']);
+  }
   if (!ss.getSheetByName('Results')) ss.insertSheet('Results').appendRow(
     ['submitted', 'username', 'week', 'attempt', 'question', 'part', 'topic', 'calc', 'answer given', 'mark', 'max', 'marked by']);
-}
-
-/** Edit the three values, run it once per tutee, then delete the password from this file. */
-function addUser() {
-  var username = 'lc';          // what the tutee types to log in
-  var password = 'CHANGE-ME';   // the tutee's password
-  var displayName = 'L.C.';
-  var salt = Utilities.getUuid();
-  var users = sheet_('Users');
-  var data = users.getDataRange().getValues();
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toLowerCase() === username) { users.getRange(i + 1, 2, 1, 3).setValues([[salt, hash_(salt, password), displayName]]); return; }
-  }
-  users.appendRow([username, salt, hash_(salt, password), displayName]);
+  loadHomework_();  // checks the homework file can be read
 }
