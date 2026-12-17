@@ -10,14 +10,18 @@
  *   - The "MC Homework Results" spreadsheet (RESULTS_SHEET_ID):
  *       "Users"   : username | salt | hash | display name
  *       "Results" : one row per answered part
- *   - homework.json in Google Drive (HOMEWORK_FILE_ID): the homework and answer key.
+ *   - homework.json in the "MC Tutoring Homework" Drive folder (HOMEWORK_FOLDER_ID): the homework
+ *     and answer key. The newest file called homework.json in that folder is used, so a new
+ *     homework batch is published by adding a new homework.json there (no redeploy needed).
+ *     HOMEWORK_FILE_ID is the fallback if the folder has none.
  *
  * One-off setup: run setup() once. Passwords are set in the Users tab ("set password").
  */
 
 var SESSION_HOURS = 6;
 var RESULTS_SHEET_ID = '1PZN4qoGPF43JWPPA4-8Oqk4BuNEEWwLfDlcSu0tADlE';   // "MC Homework Results"
-var HOMEWORK_FILE_ID = '1Tfxh7T1Ex_qjkuvqIWlayODLGvPaFU4Z';              // homework.json in Drive
+var HOMEWORK_FILE_ID = '1Tfxh7T1Ex_qjkuvqIWlayODLGvPaFU4Z';              // original homework.json (fallback)
+var HOMEWORK_FOLDER_ID = '1dq4ilWQkXtAU0bRuQ2GRYp_75T4jFFvX';            // "MC Tutoring Homework" folder
 
 function doPost(e) {
   var out;
@@ -174,7 +178,14 @@ function stripAnswers_(w) {
 }
 
 function loadHomework_() {
-  return JSON.parse(DriveApp.getFileById(HOMEWORK_FILE_ID).getBlob().getDataAsString());
+  var newest = null;
+  var files = DriveApp.getFolderById(HOMEWORK_FOLDER_ID).getFilesByName('homework.json');
+  while (files.hasNext()) {
+    var f = files.next();
+    if (!f.isTrashed() && (!newest || f.getDateCreated() > newest.getDateCreated())) newest = f;
+  }
+  var file = newest || DriveApp.getFileById(HOMEWORK_FILE_ID);
+  return JSON.parse(file.getBlob().getDataAsString());
 }
 
 /**
